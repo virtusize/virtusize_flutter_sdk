@@ -1,15 +1,15 @@
 ---
 name: increment-virtusize-flutter-sdk-version
-description: Bump the Virtusize Flutter SDK (virtusize_flutter_sdk) version in one go - pubspec.yaml, the iOS podspec, the README snippets, and the CHANGELOG section - and optionally move the native Android / iOS SDK pins with `--android` / `--ios`. Use when asked to increment, bump, or prepare a release version of the Flutter SDK, or to update the native SDK versions it depends on. Target is patch+1 by default, or `--release X.Y.Z`.
-argument-hint: "[--release X.Y.Z] [--android X.Y.Z] [--ios X.Y.Z] [--dry-run]"
+description: Bump the Virtusize Flutter SDK (virtusize_flutter_sdk) version in one go - pubspec.yaml, the iOS podspec, the README snippets, and the CHANGELOG section - and optionally move the native Android / iOS SDK pins with `--android` / `--ios`. Use when asked to increment, bump, or prepare a release version of the Flutter SDK, or to update the native SDK versions it depends on. Target is patch+1 by default, or `--release X.Y.Z`. Finishes with `--commit`: an "Increment version: X.Y.Z" commit, the X.Y.Z tag, and a push of both.
+argument-hint: "[--release X.Y.Z] [--android X.Y.Z] [--ios X.Y.Z] [--dry-run] | --commit [--no-push] [--dry-run]"
 allowed-tools: Bash(.claude/skills/increment-virtusize-flutter-sdk-version/scripts/bump-version.sh *), Bash(git describe *), Bash(git log *), Bash(git diff *), Bash(git tag *)
 ---
 
 # Increment virtusize_flutter_sdk version
 
 The plugin version is a literal in several files, and most releases exist to pick up a new native
-SDK. This skill moves the plugin version and, when asked, the native pins, and never rewrites
-released changelog entries.
+SDK. This skill moves the plugin version and, when asked, the native pins, never rewrites
+released changelog entries, and then commits, tags, and pushes the result.
 
 ## Run
 
@@ -29,7 +29,8 @@ publishes).
 1. `--release X.Y.Z` given: use it as-is (leading `v` is stripped). Must be newer than the current
    version and not already a git tag.
 2. No `--release`:
-   - Newest `## X.Y.Z` in `CHANGELOG.md` equals the current version: bump the patch number.
+   - `CHANGELOG.md` starts with a pending `## Changes` / `### Changes` section, or its newest
+     `## X.Y.Z` equals the current version: bump the patch number.
    - Newest changelog entry is newer than the code: that entry is the target (changelog written
      first, code catches up).
    - Newest changelog entry is older than the code: the script stops; fix the changelog or pass
@@ -56,7 +57,7 @@ only printed in the header, not changed.
 | `ios/virtusize_flutter_sdk.podspec` | `s.version`; with `--ios`, `s.dependency 'Virtusize', '~> X.Y.Z'` |
 | `android/build.gradle` | only with `--android`: `ext.virtusize_version` |
 | `README.md`, `README-JP.md` | `virtusize_flutter_sdk: ^X.Y.Z` install snippet |
-| `CHANGELOG.md` | a `## X.Y.Z` section is inserted on top when missing |
+| `CHANGELOG.md` | a topmost pending `## Changes` / `### Changes` heading is renamed to `## X.Y.Z`, keeping the notes under it; otherwise a `## X.Y.Z` section is inserted on top when missing |
 | `example/pubspec.lock` | the `virtusize_flutter_sdk` entry, when the file exists (git-ignored, local only) |
 
 Replacements match the surrounding pattern, not the old number, so a pin that drifted behind is
@@ -71,16 +72,28 @@ the old version; decide whether each one is the plugin version and, if so, add a
    `git log <previous-tag>..HEAD --oneline` and replace the TODO line. Style: `* ` bullets, one per
    user-visible change. pub.dev rejects a release whose changelog has no section for the version,
    so never leave it empty or with the TODO in place.
-3. Do not commit, tag, or publish unless asked. The usual sequence is:
+3. Commit, tag, and push. This is part of the skill; do it once the release notes are in place,
+   unless the user asked for the bump only:
 
    ```bash
-   git commit -am "Increment build version"
-   git tag X.Y.Z            # plain X.Y.Z, no "v" prefix
+   .claude/skills/increment-virtusize-flutter-sdk-version/scripts/bump-version.sh --commit --dry-run   # show the plan
+   .claude/skills/increment-virtusize-flutter-sdk-version/scripts/bump-version.sh --commit
    ```
 
-   Publishing is the manual "Publish to pub.dev" workflow (`.github/workflows/publish.yml`,
-   `workflow_dispatch`), run from the branch that contains the bump. pub.dev versions are permanent,
-   so confirm with the user first.
+   It commits `Increment version: X.Y.Z` containing only the version files and changelogs (other
+   modified or staged files are left alone), creates the annotated tag `X.Y.Z` (no `v` prefix), and
+   pushes the current branch plus the tag to its remote in one atomic push. Before running it:
+   - Look at the dry-run file list and `git diff` of those files. A listed file is committed whole,
+     so unrelated edits inside one (for example extra changelog lines) go along with it.
+   - It refuses to run while a `TODO` is left under the version's changelog heading.
+   - It pushes whatever branch is checked out. If that is not the release branch, check with the
+     user first, or use `--commit --no-push` to stop after the local commit and tag.
+   - If the push is rejected (protected branch, hook, remote ahead), the commit and tag stay local;
+     fix the cause and re-run `--commit`, which skips the steps already done.
+
+   Nothing is published by the push: pub.dev publishing is the manual "Publish to pub.dev" workflow
+   (`.github/workflows/publish.yml`, `workflow_dispatch`). pub.dev versions are permanent, so do not
+   start it unless asked.
 
 ## Gotchas
 
@@ -89,5 +102,4 @@ the old version; decide whether each one is the plugin version and, if so, add a
   version, not the plugin version; leave it.
 - After changing the iOS native pin, the example app needs `pod install --repo-update` in
   `example/ios` (or a clean `flutter run`) before it resolves the new pod.
-- The script only edits files. A dirty working tree is fine, but check `git diff` so unrelated
-  changes are not swept into the version commit by `git commit -a`.
+- A dirty working tree is fine: `--commit` only commits the version files and changelogs.
