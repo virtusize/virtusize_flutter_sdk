@@ -17,6 +17,8 @@
 #   bump-version.sh --commit             # after the bump: commit "Increment version: X.Y.Z" (version
 #                                        #   files only), tag X.Y.Z, push branch + tag
 #   bump-version.sh --commit --no-push   # same, but leave the commit and tag local
+#   bump-version.sh --message           # print the release announcement for the current version
+#   bump-version.sh --github-notes      # print the GitHub release notes for the current version
 #
 # Source of truth for the CURRENT version: `version:` in pubspec.yaml.
 # Replacements are pattern based (not "old literal -> new literal"), so a pin that drifted to an
@@ -43,6 +45,8 @@ NATIVE_ANDROID=""
 NATIVE_IOS=""
 DRY_RUN=false
 COMMIT=false
+MESSAGE=false
+GITHUB_NOTES=false
 PUSH=true
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -60,7 +64,9 @@ while [[ $# -gt 0 ]]; do
         --dry-run) DRY_RUN=true; shift ;;
         --commit) COMMIT=true; shift ;;
         --no-push) PUSH=false; shift ;;
-        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+        --message) MESSAGE=true; shift ;;
+        --github-notes) GITHUB_NOTES=true; shift ;;
+        -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
         *) echo "ERROR: unknown argument '$1'" >&2; exit 2 ;;
     esac
 done
@@ -180,6 +186,47 @@ release_commit() {
     fi
 }
 
+# ---- release message: the announcement text for the current version --------------------------------
+# Prints the "Release Updates" message built from the version's changelog section ($1 = changelog).
+# Uses: CURRENT, SDK_NAME, HEADING.
+release_message() {
+    local cl="$1" body
+    body="$(awk -v h="$HEADING" -v ver="$CURRENT" '
+        index($0, h " ") == 1 { t = $0; sub("^" h " +", "", t); sub(/:?[ \t]*$/, "", t); insec = (t == ver); next }
+        insec { sub(/^[-*] +/, ""); sub(/^#+ +/, ""); print }' "$cl" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
+    [[ -n "$body" ]] || die "$cl has no '$HEADING $CURRENT' section - run the bump first."
+    if printf '%s\n' "$body" | grep -q 'TODO'; then
+        die "$cl still has a TODO under '$HEADING $CURRENT' - write the release notes first."
+    fi
+    echo "Release Updates:"
+    echo
+    echo "New $SDK_NAME $CURRENT released."
+    echo
+    echo "Changes:"
+    echo
+    printf '%s\n' "$body" | sed '/./,$!d'
+    echo
+    echo
+    echo "Sample apps updated and distributed to Google Play Store and Apple Test Flight"
+}
+
+# ---- GitHub release notes: the body for the GitHub release of the current version -------------------
+# Prints "## Changes:" followed by the version's changelog section as written ($1 = changelog).
+# Uses: CURRENT, HEADING.
+github_notes() {
+    local cl="$1" body
+    body="$(awk -v h="$HEADING" -v ver="$CURRENT" '
+        index($0, h " ") == 1 { t = $0; sub("^" h " +", "", t); sub(/:?[ \t]*$/, "", t); insec = (t == ver); next }
+        insec' "$cl" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
+    [[ -n "$body" ]] || die "$cl has no '$HEADING $CURRENT' section - run the bump first."
+    if printf '%s\n' "$body" | grep -q 'TODO'; then
+        die "$cl still has a TODO under '$HEADING $CURRENT' - write the release notes first."
+    fi
+    echo "## Changes:"
+    echo
+    printf '%s\n' "$body" | sed '/./,$!d'
+}
+
 # ---- newest published native SDK versions ------------------------------------------------------------
 # Only published versions can be pinned: Maven Central for Android, the pushed git tags for iOS.
 MAVEN_METADATA_URL="https://repo1.maven.org/maven2/com/virtusize/android/virtusize/maven-metadata.xml"
@@ -209,6 +256,16 @@ if [[ "$FIRST_HEADING" =~ $PENDING_RE ]]; then PENDING=true; PENDING_COLON="${BA
 CHANGELOG_TOP="$(grep -m1 -oE "^${HEADING} +${V}" "$CHANGELOG" | sed -E "s/^${HEADING} +//" || true)"
 
 # ---- target version -----------------------------------------------------------------------------
+if $GITHUB_NOTES; then
+    github_notes "$CHANGELOG"
+    exit 0
+fi
+
+if $MESSAGE; then
+    release_message "$CHANGELOG"
+    exit 0
+fi
+
 if $COMMIT; then
     if [[ -n "$RELEASE" ]]; then echo "ERROR: --commit works on the already bumped tree; do not combine it with --release / --flutter X.Y.Z." >&2; exit 2; fi
     if [[ -n "$NATIVE_ANDROID$NATIVE_IOS" ]]; then echo "ERROR: --commit works on the already bumped tree; do not combine it with --android / --ios." >&2; exit 2; fi
@@ -304,6 +361,12 @@ if $COMMIT; then
     RELEASE_FILES=("${MANAGED[@]}" "$ANDROID_GRADLE" "$PACKAGE_SWIFT" "$CHANGELOG")
     RELEASE_CHANGELOGS=("$CHANGELOG")
     release_commit
+    echo
+    echo "==== Release message ===="
+    release_message "$CHANGELOG"
+    echo
+    echo "==== GitHub release notes ===="
+    github_notes "$CHANGELOG"
     exit 0
 fi
 
