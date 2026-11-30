@@ -21,7 +21,7 @@ let package = Package(
         .package(name: "FlutterFramework", path: "../FlutterFramework"),
         // Native Virtusize iOS SDK. The version is managed by the increment-virtusize-flutter-sdk-version
         // skill (--ios / --native-latest); keep this line's shape so the script can find it.
-        .package(url: "https://github.com/virtusize/integration_ios.git", from: "2.12.41")
+        .package(url: "https://github.com/virtusize/integration_ios.git", from: "2.12.42")
     ],
     targets: [
         .target(
