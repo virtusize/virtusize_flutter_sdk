@@ -10,7 +10,7 @@
 #   bump-version.sh --flutter            # same as no option: bump only the Flutter SDK's own version
 #   bump-version.sh --flutter 2.3.0      # same as --release 2.3.0
 #   bump-version.sh --android 2.12.30    # also pin the native Android SDK (android/build.gradle)
-#   bump-version.sh --ios 2.12.42        # also pin the native iOS SDK (ios podspec dependency)
+#   bump-version.sh --ios 2.12.42        # also pin the native iOS SDK (ios Package.swift dependency)
 #   bump-version.sh --native-latest      # also pin both native SDKs to the newest published versions
 #                                        #   (same as --android latest --ios latest)
 #   bump-version.sh --dry-run            # print what would change, touch nothing
@@ -29,7 +29,9 @@ cd "$REPO_ROOT"
 
 SDK_NAME="virtusize_flutter_sdk"
 PUBSPEC="pubspec.yaml"
-PODSPEC="ios/virtusize_flutter_sdk.podspec"
+# iOS is Swift Package Manager only: the native SDK pin lives in the plugin's Package.swift.
+PACKAGE_SWIFT="ios/virtusize_flutter_sdk/Package.swift"
+IOS_PIN_PRE='integration_ios\.git", from: "'
 ANDROID_GRADLE="android/build.gradle"
 CHANGELOG="CHANGELOG.md"
 HEADING="##"           # changelog heading level
@@ -179,15 +181,16 @@ release_commit() {
 }
 
 # ---- newest published native SDK versions ------------------------------------------------------------
-# Only what the registries serve can be pinned, so "latest" is read from them, not from git tags.
+# Only published versions can be pinned: Maven Central for Android, the pushed git tags for iOS.
 MAVEN_METADATA_URL="https://repo1.maven.org/maven2/com/virtusize/android/virtusize/maven-metadata.xml"
-COCOAPODS_TRUNK_URL="https://trunk.cocoapods.org/api/v1/pods/Virtusize"
+IOS_SDK_REPO_URL="https://github.com/virtusize/integration_ios.git"
 newest_of() { grep -oE "$V" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1; }
 latest_android() {
     curl -fsS --max-time 30 "$MAVEN_METADATA_URL" | grep -oE "<version>${V}</version>" | newest_of
 }
 latest_ios() {
-    curl -fsS --max-time 30 "$COCOAPODS_TRUNK_URL" | grep -oE "\"name\":[[:space:]]*\"${V}\"" | newest_of
+    # Swift Package Manager resolves git tags, so the newest X.Y.Z tag is the newest usable version.
+    git ls-remote --tags --refs "$IOS_SDK_REPO_URL" | grep -oE "refs/tags/v?${V}\$" | newest_of
 }
 
 # ---- current version ----------------------------------------------------------------------------
@@ -236,7 +239,7 @@ else
 
     echo "$SDK_NAME version bump"
     CUR_ANDROID="$(sed -nE "s/.*ext\\.virtusize_version = \"(${V})\".*/\\1/p" "$ANDROID_GRADLE" | head -1)"
-    CUR_IOS="$(sed -nE "s/.*s\\.dependency .Virtusize., .~> (${V}).*/\\1/p" "$PODSPEC" | head -1)"
+    CUR_IOS="$(sed -nE "s/.*${IOS_PIN_PRE}(${V})\".*/\\1/p" "$PACKAGE_SWIFT" | head -1)"
 
     # "latest" -> newest published version; dropped again when the pin is already there.
     LATEST_INFO=""
@@ -247,7 +250,7 @@ else
     fi
     if [[ "$NATIVE_IOS" == latest ]]; then
         NATIVE_IOS="$(latest_ios || true)"
-        [[ "$NATIVE_IOS" =~ $SEMVER_RE ]] || { echo "ERROR: could not read the latest iOS SDK version from CocoaPods trunk ($COCOAPODS_TRUNK_URL). Pass --ios X.Y.Z instead." >&2; exit 1; }
+        [[ "$NATIVE_IOS" =~ $SEMVER_RE ]] || { echo "ERROR: could not read the latest iOS SDK tag from $IOS_SDK_REPO_URL. Pass --ios X.Y.Z instead." >&2; exit 1; }
         if [[ "$NATIVE_IOS" == "$CUR_IOS" ]]; then LATEST_INFO="${LATEST_INFO:+$LATEST_INFO; }iOS $CUR_IOS is already the latest"; NATIVE_IOS=""; fi
     fi
     for nv in "$NATIVE_ANDROID" "$NATIVE_IOS"; do
@@ -266,7 +269,6 @@ fi
 
 # ---- 1) version pins ----------------------------------------------------------------------------
 rewrite "$PUBSPEC"       "version"            '^version: '                            '[[:space:]]*$'
-rewrite "$PODSPEC"       "s.version"          's\.version[[:space:]]*=[[:space:]]*.'    '.'
 rewrite "README.md"      "install snippet"    'virtusize_flutter_sdk: \^'              ''
 rewrite "README-JP.md"   "install snippet"    'virtusize_flutter_sdk: \^'              ''
 
@@ -277,7 +279,7 @@ if [[ -n "$NATIVE_ANDROID" ]]; then
     NATIVE_NOTE="Android $NATIVE_ANDROID"
 fi
 if [[ -n "$NATIVE_IOS" ]]; then
-    rewrite "$PODSPEC"   "native iOS SDK"     's\.dependency .Virtusize., .~> '         '' "$NATIVE_IOS"
+    rewrite "$PACKAGE_SWIFT" "native iOS SDK" "$IOS_PIN_PRE"                          '"' "$NATIVE_IOS"
     NATIVE_NOTE="${NATIVE_NOTE:+$NATIVE_NOTE & }iOS $NATIVE_IOS"
 fi
 [[ -n "$NATIVE_NOTE" ]] && NATIVE_NOTE="* Update native SDK support to $NATIVE_NOTE"
@@ -298,8 +300,8 @@ if ! $COMMIT && [[ -f "$LOCK" ]] && grep -qE '^  virtusize_flutter_sdk:' "$LOCK"
 fi
 
 if $COMMIT; then
-    # android/build.gradle is only rewritten with --android, but a changed native pin belongs in the commit.
-    RELEASE_FILES=("${MANAGED[@]}" "$ANDROID_GRADLE" "$CHANGELOG")
+    # The native pin files are only rewritten with --android / --ios, but a changed pin belongs in the commit.
+    RELEASE_FILES=("${MANAGED[@]}" "$ANDROID_GRADLE" "$PACKAGE_SWIFT" "$CHANGELOG")
     RELEASE_CHANGELOGS=("$CHANGELOG")
     release_commit
     exit 0

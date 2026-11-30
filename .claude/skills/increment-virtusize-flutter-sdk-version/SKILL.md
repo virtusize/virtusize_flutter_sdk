@@ -1,6 +1,6 @@
 ---
 name: increment-virtusize-flutter-sdk-version
-description: Bump the Virtusize Flutter SDK (virtusize_flutter_sdk) version in one go - pubspec.yaml, the iOS podspec, the README snippets, and the CHANGELOG section - and optionally move the native Android / iOS SDK pins with `--android` / `--ios`. Use when asked to increment, bump, or prepare a release version of the Flutter SDK, or to update the native SDK versions it depends on. Target is patch+1 by default, or `--release X.Y.Z`. Finishes with `--commit`: an "Increment version: X.Y.Z" commit, the X.Y.Z tag, and a push of both.
+description: Bump the Virtusize Flutter SDK (virtusize_flutter_sdk) version in one go - pubspec.yaml, the README snippets, and the CHANGELOG section - and optionally move the native Android / iOS SDK pins with `--android` / `--ios`. Use when asked to increment, bump, or prepare a release version of the Flutter SDK, or to update the native SDK versions it depends on. Target is patch+1 by default, or `--release X.Y.Z`. Finishes with `--commit`: an "Increment version: X.Y.Z" commit, the X.Y.Z tag, and a push of both.
 argument-hint: "[--flutter [X.Y.Z] | --release X.Y.Z] [--android X.Y.Z|latest] [--ios X.Y.Z|latest] [--native-latest] [--dry-run] | --commit [--no-push] [--dry-run]"
 allowed-tools: Bash(.claude/skills/increment-virtusize-flutter-sdk-version/scripts/bump-version.sh *), Bash(git describe *), Bash(git log *), Bash(git diff *), Bash(git tag *)
 ---
@@ -44,7 +44,7 @@ publishes).
 | `--flutter X.Y.Z` (same as `--release X.Y.Z`) | Only the Flutter SDK's own version, to `X.Y.Z`. |
 | `--android X.Y.Z` | The native Android SDK the plugin depends on. This does not release or change the Android SDK itself. |
 | `--ios X.Y.Z` | The native iOS SDK the plugin depends on. This does not release or change the iOS SDK itself. |
-| `--android latest` / `--ios latest` | That native pin, to the newest version published on Maven Central / CocoaPods trunk. |
+| `--android latest` / `--ios latest` | That native pin, to the newest published version: Maven Central for Android, the newest `X.Y.Z` git tag of `integration_ios` for iOS. |
 | `--native-latest` | Both native pins to their newest published versions (same as `--android latest --ios latest`). |
 
 The Flutter SDK's own version is bumped on every run; `--android` / `--ios` add a native pin change
@@ -55,10 +55,14 @@ to that same bump.
 `--android X.Y.Z` and `--ios X.Y.Z` are independent and optional; without them the native pins are
 only printed in the header, not changed.
 
-- Only pin a native version that is already published (Maven Central for Android, CocoaPods trunk
-  for iOS). When the user says "latest" or "upgrade the native SDKs", use `--native-latest` (or
-  `latest` for one platform): the script reads the newest published version from the registries, so
-  a version that is tagged but not yet published is not picked up. It needs network access.
+- iOS is Swift Package Manager only (no podspec). The native iOS pin is the
+  `integration_ios.git", from: "X.Y.Z"` line in `ios/virtusize_flutter_sdk/Package.swift`, and an
+  iOS version is usable as soon as its git tag is pushed.
+- Only pin a native version that is already published (Maven Central for Android, a pushed tag of
+  `integration_ios` for iOS). When the user says "latest" or "upgrade the native SDKs", use
+  `--native-latest` (or `latest` for one platform): the script reads Maven Central and the remote
+  git tags, so an Android version that is tagged but not yet on Maven Central is not picked up. It
+  needs network access.
 - A platform that is already on its latest version is left alone and is not mentioned in the
   changelog line; the header says so. If both are already latest, only the Flutter version is bumped
   - tell the user and ask whether they still want the release.
@@ -71,7 +75,7 @@ only printed in the header, not changed.
 | File | What |
 | --- | --- |
 | `pubspec.yaml` | `version:` |
-| `ios/virtusize_flutter_sdk.podspec` | `s.version`; with `--ios`, `s.dependency 'Virtusize', '~> X.Y.Z'` |
+| `ios/virtusize_flutter_sdk/Package.swift` | only with `--ios`: the `integration_ios` package version (`from: "X.Y.Z"`) |
 | `android/build.gradle` | only with `--android`: `ext.virtusize_version` |
 | `README.md`, `README-JP.md` | `virtusize_flutter_sdk: ^X.Y.Z` install snippet |
 | `CHANGELOG.md` | a topmost pending `## Changes` / `### Changes` heading is renamed to `## X.Y.Z`, keeping the notes under it; otherwise a `## X.Y.Z` section is inserted on top when missing |
@@ -117,6 +121,7 @@ the old version; decide whether each one is the plugin version and, if so, add a
 - `--release` does not have to be a patch bump; `2.3.0` or `3.0.0` work the same.
 - `android/build.gradle` has `version = "1.0-SNAPSHOT"` at the top. That is the Gradle module
   version, not the plugin version; leave it.
-- After changing the iOS native pin, the example app needs `pod install --repo-update` in
-  `example/ios` (or a clean `flutter run`) before it resolves the new pod.
+- After changing the iOS native pin, rebuild the example with the Flutter tool (`flutter run` or
+  `flutter build ios`) so Xcode re-resolves the Swift package; the `Package.resolved` files under
+  `example/ios` then show the new version.
 - A dirty working tree is fine: `--commit` only commits the version files and changelogs.
