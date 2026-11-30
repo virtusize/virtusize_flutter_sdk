@@ -7,8 +7,12 @@
 #   bump-version.sh                      # target = patch+1, or the newest "## X.Y.Z" in CHANGELOG.md
 #                                        #          when the changelog is already ahead of the code
 #   bump-version.sh --release 2.3.0      # target = 2.3.0 (explicit)
+#   bump-version.sh --flutter            # same as no option: bump only the Flutter SDK's own version
+#   bump-version.sh --flutter 2.3.0      # same as --release 2.3.0
 #   bump-version.sh --android 2.12.30    # also pin the native Android SDK (android/build.gradle)
 #   bump-version.sh --ios 2.12.42        # also pin the native iOS SDK (ios podspec dependency)
+#   bump-version.sh --native-latest      # also pin both native SDKs to the newest published versions
+#                                        #   (same as --android latest --ios latest)
 #   bump-version.sh --dry-run            # print what would change, touch nothing
 #   bump-version.sh --commit             # after the bump: commit "Increment version: X.Y.Z" (version
 #                                        #   files only), tag X.Y.Z, push branch + tag
@@ -42,6 +46,11 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --release) RELEASE="${2:-}"; shift; [[ $# -gt 0 ]] && shift ;;
         --release=*) RELEASE="${1#--release=}"; shift ;;
+        # --flutter [X.Y.Z]: the Flutter SDK's own version. The value is optional (patch+1 without it).
+        --flutter) shift
+            if [[ $# -gt 0 && "$1" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then RELEASE="$1"; shift; fi ;;
+        --flutter=*) RELEASE="${1#--flutter=}"; shift ;;
+        --native-latest|--latest-native) NATIVE_ANDROID="latest"; NATIVE_IOS="latest"; shift ;;
         --android) NATIVE_ANDROID="${2:-}"; shift; [[ $# -gt 0 ]] && shift ;;
         --android=*) NATIVE_ANDROID="${1#--android=}"; shift ;;
         --ios) NATIVE_IOS="${2:-}"; shift; [[ $# -gt 0 ]] && shift ;;
@@ -49,7 +58,7 @@ while [[ $# -gt 0 ]]; do
         --dry-run) DRY_RUN=true; shift ;;
         --commit) COMMIT=true; shift ;;
         --no-push) PUSH=false; shift ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
         *) echo "ERROR: unknown argument '$1'" >&2; exit 2 ;;
     esac
 done
@@ -169,6 +178,18 @@ release_commit() {
     fi
 }
 
+# ---- newest published native SDK versions ------------------------------------------------------------
+# Only what the registries serve can be pinned, so "latest" is read from them, not from git tags.
+MAVEN_METADATA_URL="https://repo1.maven.org/maven2/com/virtusize/android/virtusize/maven-metadata.xml"
+COCOAPODS_TRUNK_URL="https://trunk.cocoapods.org/api/v1/pods/Virtusize"
+newest_of() { grep -oE "$V" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1; }
+latest_android() {
+    curl -fsS --max-time 30 "$MAVEN_METADATA_URL" | grep -oE "<version>${V}</version>" | newest_of
+}
+latest_ios() {
+    curl -fsS --max-time 30 "$COCOAPODS_TRUNK_URL" | grep -oE "\"name\":[[:space:]]*\"${V}\"" | newest_of
+}
+
 # ---- current version ----------------------------------------------------------------------------
 CURRENT="$(sed -nE "s/^version: (${V})[[:space:]]*\$/\\1/p" "$PUBSPEC" | head -1)"
 if [[ ! "$CURRENT" =~ $SEMVER_RE ]]; then
@@ -186,13 +207,13 @@ CHANGELOG_TOP="$(grep -m1 -oE "^${HEADING} +${V}" "$CHANGELOG" | sed -E "s/^${HE
 
 # ---- target version -----------------------------------------------------------------------------
 if $COMMIT; then
-    if [[ -n "$RELEASE" ]]; then echo "ERROR: --commit works on the already bumped tree; do not combine it with --release." >&2; exit 2; fi
+    if [[ -n "$RELEASE" ]]; then echo "ERROR: --commit works on the already bumped tree; do not combine it with --release / --flutter X.Y.Z." >&2; exit 2; fi
     if [[ -n "$NATIVE_ANDROID$NATIVE_IOS" ]]; then echo "ERROR: --commit works on the already bumped tree; do not combine it with --android / --ios." >&2; exit 2; fi
     TARGET="$CURRENT"
 else
     if [[ -n "$RELEASE" ]]; then
         if [[ ! "$RELEASE" =~ $SEMVER_RE ]]; then
-            echo "ERROR: --release must be X.Y.Z (got '$RELEASE')" >&2; exit 2
+            echo "ERROR: --release / --flutter must be X.Y.Z (got '$RELEASE')" >&2; exit 2
         fi
         TARGET="$RELEASE"; SOURCE="--release"
     elif $PENDING; then
@@ -214,17 +235,31 @@ else
     fi
 
     echo "$SDK_NAME version bump"
-    for nv in "$NATIVE_ANDROID" "$NATIVE_IOS"; do
-        if [[ -n "$nv" && ! "$nv" =~ $SEMVER_RE ]]; then
-            echo "ERROR: --android / --ios must be X.Y.Z (got '$nv')" >&2; exit 2
-        fi
-    done
     CUR_ANDROID="$(sed -nE "s/.*ext\\.virtusize_version = \"(${V})\".*/\\1/p" "$ANDROID_GRADLE" | head -1)"
     CUR_IOS="$(sed -nE "s/.*s\\.dependency .Virtusize., .~> (${V}).*/\\1/p" "$PODSPEC" | head -1)"
+
+    # "latest" -> newest published version; dropped again when the pin is already there.
+    LATEST_INFO=""
+    if [[ "$NATIVE_ANDROID" == latest ]]; then
+        NATIVE_ANDROID="$(latest_android || true)"
+        [[ "$NATIVE_ANDROID" =~ $SEMVER_RE ]] || { echo "ERROR: could not read the latest Android SDK version from Maven Central ($MAVEN_METADATA_URL). Pass --android X.Y.Z instead." >&2; exit 1; }
+        if [[ "$NATIVE_ANDROID" == "$CUR_ANDROID" ]]; then LATEST_INFO="Android $CUR_ANDROID is already the latest"; NATIVE_ANDROID=""; fi
+    fi
+    if [[ "$NATIVE_IOS" == latest ]]; then
+        NATIVE_IOS="$(latest_ios || true)"
+        [[ "$NATIVE_IOS" =~ $SEMVER_RE ]] || { echo "ERROR: could not read the latest iOS SDK version from CocoaPods trunk ($COCOAPODS_TRUNK_URL). Pass --ios X.Y.Z instead." >&2; exit 1; }
+        if [[ "$NATIVE_IOS" == "$CUR_IOS" ]]; then LATEST_INFO="${LATEST_INFO:+$LATEST_INFO; }iOS $CUR_IOS is already the latest"; NATIVE_IOS=""; fi
+    fi
+    for nv in "$NATIVE_ANDROID" "$NATIVE_IOS"; do
+        if [[ -n "$nv" && ! "$nv" =~ $SEMVER_RE ]]; then
+            echo "ERROR: --android / --ios must be X.Y.Z or 'latest' (got '$nv')" >&2; exit 2
+        fi
+    done
 
     echo "  current : $CURRENT   (version in pubspec.yaml)"
     echo "  target  : $TARGET   (from $SOURCE)"
     echo "  native  : Android ${CUR_ANDROID:-?}${NATIVE_ANDROID:+ -> $NATIVE_ANDROID}, iOS ${CUR_IOS:-?}${NATIVE_IOS:+ -> $NATIVE_IOS}"
+    [[ -z "$LATEST_INFO" ]] || echo "            ($LATEST_INFO)"
     $DRY_RUN && echo "  mode    : DRY RUN - nothing is written"
     echo
 fi

@@ -1,7 +1,7 @@
 ---
 name: increment-virtusize-flutter-sdk-version
 description: Bump the Virtusize Flutter SDK (virtusize_flutter_sdk) version in one go - pubspec.yaml, the iOS podspec, the README snippets, and the CHANGELOG section - and optionally move the native Android / iOS SDK pins with `--android` / `--ios`. Use when asked to increment, bump, or prepare a release version of the Flutter SDK, or to update the native SDK versions it depends on. Target is patch+1 by default, or `--release X.Y.Z`. Finishes with `--commit`: an "Increment version: X.Y.Z" commit, the X.Y.Z tag, and a push of both.
-argument-hint: "[--release X.Y.Z] [--android X.Y.Z] [--ios X.Y.Z] [--dry-run] | --commit [--no-push] [--dry-run]"
+argument-hint: "[--flutter [X.Y.Z] | --release X.Y.Z] [--android X.Y.Z|latest] [--ios X.Y.Z|latest] [--native-latest] [--dry-run] | --commit [--no-push] [--dry-run]"
 allowed-tools: Bash(.claude/skills/increment-virtusize-flutter-sdk-version/scripts/bump-version.sh *), Bash(git describe *), Bash(git log *), Bash(git diff *), Bash(git tag *)
 ---
 
@@ -36,15 +36,32 @@ publishes).
    - Newest changelog entry is older than the code: the script stops; fix the changelog or pass
      `--release`.
 
+### Which version each option moves
+
+| Option | Moves |
+| --- | --- |
+| `--flutter` (or no option) | Only the Flutter SDK's own version, to patch+1. Native pins stay as they are. |
+| `--flutter X.Y.Z` (same as `--release X.Y.Z`) | Only the Flutter SDK's own version, to `X.Y.Z`. |
+| `--android X.Y.Z` | The native Android SDK the plugin depends on. This does not release or change the Android SDK itself. |
+| `--ios X.Y.Z` | The native iOS SDK the plugin depends on. This does not release or change the iOS SDK itself. |
+| `--android latest` / `--ios latest` | That native pin, to the newest version published on Maven Central / CocoaPods trunk. |
+| `--native-latest` | Both native pins to their newest published versions (same as `--android latest --ios latest`). |
+
+The Flutter SDK's own version is bumped on every run; `--android` / `--ios` add a native pin change
+to that same bump.
+
 ### Native SDK pins
 
 `--android X.Y.Z` and `--ios X.Y.Z` are independent and optional; without them the native pins are
 only printed in the header, not changed.
 
 - Only pin a native version that is already published (Maven Central for Android, CocoaPods trunk
-  for iOS). If the user says "latest", check the registry or the released tags of
-  `integration_android` / `integration_ios` rather than their working trees, which may be ahead of
-  what is published.
+  for iOS). When the user says "latest" or "upgrade the native SDKs", use `--native-latest` (or
+  `latest` for one platform): the script reads the newest published version from the registries, so
+  a version that is tagged but not yet published is not picked up. It needs network access.
+- A platform that is already on its latest version is left alone and is not mentioned in the
+  changelog line; the header says so. If both are already latest, only the Flutter version is bumped
+  - tell the user and ask whether they still want the release.
 - When the script creates the changelog section it writes
   `* Update native SDK support to Android A & iOS I` (or just the platform given). When the section
   already exists it prints the line for you to add by hand.
