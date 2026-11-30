@@ -5,8 +5,10 @@ repository: https://github.com/virtusize/virtusize_flutter_sdk
 homepage: https://www.virtusize.com/
 
 environment:
-  sdk: ^3.7.0
-  flutter: '>=3.3.0'
+  # iOS is Swift Package Manager only; Flutter's FlutterFramework package needs 3.41+,
+  # and SwiftPM is on by default from 3.44.
+  sdk: ^3.11.0
+  flutter: '>=3.44.0'
 
 dependencies:
   flutter:

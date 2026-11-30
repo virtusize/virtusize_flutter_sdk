@@ -59,12 +59,18 @@ You need a unique API key and an Admin account, only available to Virtusize cust
 
 ## Requirements
 
-- **iOS 14.0+**
+- **iOS 15.0+, Flutter 3.44+**
 
-  Specify the iOS version at least `14.0` in `ios/Podfile`:
-  ```
-  platform :ios, '14.0'
-  ```
+  > **CocoaPods is no longer supported.** `2.2.17` is the last version that ships a podspec.
+  > Newer versions need Swift Package Manager on iOS.
+
+  The iOS side is distributed with Swift Package Manager only.
+  Swift Package Manager is on by default from Flutter 3.44, so no `Podfile` entry is needed.
+  Set the app's minimum deployment target to at least `15.0` (Xcode > Runner target > General >
+  Minimum Deployments), then run `flutter build ios --config-only`.
+
+  If your app still has CocoaPods integration from an older Flutter version, see
+  [Flutter's Swift Package Manager guide](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers).
   
 - **Android 5.0+ (API Level 21+)**
   

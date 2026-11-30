@@ -57,13 +57,18 @@ A Flutter [plugin](https://flutter.dev/developing-packages/) that wraps Virtusiz
 
 ## 対応バージョン
 
-- **iOS 14.0+**
+- **iOS 15.0+、Flutter 3.44+**
 
-  iOS バージョン`14.0`以上をご利用されているか`ios/Podfile`にてご確認ください。
+  > **CocoaPods のサポートは終了しました。** podspec を含む最後のバージョンは `2.2.17` です。
+  > それ以降のバージョンでは、iOS で Swift Package Manager が必要です。
 
-  ```
-  platform :ios, '14.0'
-  ```
+  iOS 側は Swift Package Manager のみで配布しています。
+  Flutter 3.44 以降では Swift Package Manager が標準で有効なため、`Podfile` への追記は不要です。
+  アプリの最小デプロイメントターゲットを `15.0` 以上に設定し（Xcode > Runner ターゲット > General >
+  Minimum Deployments）、`flutter build ios --config-only` を実行してください。
+
+  以前の Flutter バージョンの CocoaPods 連携が残っている場合は、
+  [Flutter の Swift Package Manager ガイド](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers)をご確認ください。
   
 - **Android 5.0+ (API Level 21+)**
 

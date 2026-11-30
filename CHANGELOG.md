@@ -1,3 +1,6 @@
+## Changes
+* Feature: migrated to Swift Package Manager; CocoaPods is no longer supported (the podspec is removed)
+
 ## 2.2.17
 * Fix: Flutter recommended size not found issue resolved
 * Fix: Update Flutter SDK to Swift Package Manager structure

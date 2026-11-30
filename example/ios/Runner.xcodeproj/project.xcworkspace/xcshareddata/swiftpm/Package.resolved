@@ -1,0 +1,23 @@
+{
+  "pins" : [
+    {
+      "identity" : "integration_ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/virtusize/integration_ios.git",
+      "state" : {
+        "revision" : "8819b3b92ce5be3a42d9dff7b8ff9758deeb0975",
+        "version" : "2.12.41"
+      }
+    },
+    {
+      "identity" : "sentry-cocoa",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/getsentry/sentry-cocoa.git",
+      "state" : {
+        "revision" : "733cff2106f706dd2df19b1cc4937ed554f8fe71",
+        "version" : "9.36.0"
+      }
+    }
+  ],
+  "version" : 2
+}
