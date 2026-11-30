@@ -1,4 +1,4 @@
-## Changes
+## 2.2.18
 * Feature: migrated to Swift Package Manager; CocoaPods is no longer supported (the podspec is removed)
 * Update native SDK support to Android 2.12.30 & iOS 2.12.42
 
