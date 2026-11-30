@@ -13,6 +13,9 @@
 #   bump-version.sh --ios 2.12.42        # also pin the native iOS SDK (ios Package.swift dependency)
 #   bump-version.sh --native-latest      # also pin both native SDKs to the newest published versions
 #                                        #   (same as --android latest --ios latest)
+#   bump-version.sh --pins-only          # no version bump: move both native pins to the newest
+#                                        #   published versions and record it under the pending
+#                                        #   "### Changes:" heading (takes --android / --ios too)
 #   bump-version.sh --dry-run            # print what would change, touch nothing
 #   bump-version.sh --commit             # after the bump: commit "Increment version: X.Y.Z" (version
 #                                        #   files only), tag X.Y.Z, push branch + tag
@@ -44,6 +47,7 @@ RELEASE=""
 NATIVE_ANDROID=""
 NATIVE_IOS=""
 DRY_RUN=false
+PINS_ONLY=false
 COMMIT=false
 MESSAGE=false
 GITHUB_NOTES=false
@@ -61,12 +65,13 @@ while [[ $# -gt 0 ]]; do
         --android=*) NATIVE_ANDROID="${1#--android=}"; shift ;;
         --ios) NATIVE_IOS="${2:-}"; shift; [[ $# -gt 0 ]] && shift ;;
         --ios=*) NATIVE_IOS="${1#--ios=}"; shift ;;
+        --pins-only) PINS_ONLY=true; shift ;;
         --dry-run) DRY_RUN=true; shift ;;
         --commit) COMMIT=true; shift ;;
         --no-push) PUSH=false; shift ;;
         --message) MESSAGE=true; shift ;;
         --github-notes) GITHUB_NOTES=true; shift ;;
-        -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
         *) echo "ERROR: unknown argument '$1'" >&2; exit 2 ;;
     esac
 done
@@ -279,6 +284,84 @@ if $MESSAGE; then
     exit 0
 fi
 
+# ---- pins only: move the native SDK pins, no version bump -------------------------------------------
+# The Flutter SDK's own version stays as it is. The upgrade is recorded as one line under the
+# pending "Changes" heading (created on top when there is none); the next bump turns that heading
+# into the version.
+if $PINS_ONLY; then
+    if $COMMIT; then echo "ERROR: --pins-only does not commit; do not combine it with --commit." >&2; exit 2; fi
+    if [[ -n "$RELEASE" ]]; then echo "ERROR: --pins-only does not change the Flutter SDK version; do not combine it with --release / --flutter X.Y.Z." >&2; exit 2; fi
+    [[ -n "$NATIVE_ANDROID" ]] || NATIVE_ANDROID="latest"
+    [[ -n "$NATIVE_IOS" ]] || NATIVE_IOS="latest"
+    CUR_ANDROID="$(sed -nE "s/.*ext\\.virtusize_version = \"(${V})\".*/\\1/p" "$ANDROID_GRADLE" | head -1)"
+    CUR_IOS="$(sed -nE "s/.*${IOS_PIN_PRE}(${V})\".*/\\1/p" "$PACKAGE_SWIFT" | head -1)"
+    if [[ "$NATIVE_ANDROID" == latest ]]; then
+        NATIVE_ANDROID="$(latest_android || true)"
+        [[ "$NATIVE_ANDROID" =~ $SEMVER_RE ]] || { echo "ERROR: could not read the latest Android SDK version from Maven Central ($MAVEN_METADATA_URL). Pass --android X.Y.Z instead." >&2; exit 1; }
+    fi
+    if [[ "$NATIVE_IOS" == latest ]]; then
+        NATIVE_IOS="$(latest_ios || true)"
+        [[ "$NATIVE_IOS" =~ $SEMVER_RE ]] || { echo "ERROR: could not read the latest iOS SDK tag from $IOS_SDK_REPO_URL. Pass --ios X.Y.Z instead." >&2; exit 1; }
+    fi
+    for nv in "$NATIVE_ANDROID" "$NATIVE_IOS"; do
+        [[ "$nv" =~ $SEMVER_RE ]] || { echo "ERROR: --android / --ios must be X.Y.Z or 'latest' (got '$nv')" >&2; exit 2; }
+    done
+    INFO=""
+    if [[ "$NATIVE_ANDROID" == "$CUR_ANDROID" ]]; then INFO="Android $CUR_ANDROID is already there"; NATIVE_ANDROID=""; fi
+    if [[ "$NATIVE_IOS" == "$CUR_IOS" ]]; then INFO="${INFO:+$INFO; }iOS $CUR_IOS is already there"; NATIVE_IOS=""; fi
+
+    echo "$SDK_NAME native SDK upgrade"
+    echo "  version : $CURRENT   (unchanged)"
+    echo "  native  : Android ${CUR_ANDROID:-?}${NATIVE_ANDROID:+ -> $NATIVE_ANDROID}, iOS ${CUR_IOS:-?}${NATIVE_IOS:+ -> $NATIVE_IOS}"
+    [[ -z "$INFO" ]] || echo "            ($INFO)"
+    $DRY_RUN && echo "  mode    : DRY RUN - nothing is written"
+    echo
+    if [[ -z "$NATIVE_ANDROID$NATIVE_IOS" ]]; then echo "Nothing to upgrade."; exit 0; fi
+
+    TARGET="$CURRENT"
+    NATIVE_NOTE=""
+    if [[ -n "$NATIVE_ANDROID" ]]; then
+        rewrite "$ANDROID_GRADLE" "native Android SDK" 'ext\.virtusize_version = "'     '"' "$NATIVE_ANDROID"
+        NATIVE_NOTE="Android $NATIVE_ANDROID"
+    fi
+    if [[ -n "$NATIVE_IOS" ]]; then
+        rewrite "$PACKAGE_SWIFT" "native iOS SDK" "$IOS_PIN_PRE"                      '"' "$NATIVE_IOS"
+        NATIVE_NOTE="${NATIVE_NOTE:+$NATIVE_NOTE & }iOS $NATIVE_IOS"
+    fi
+    NATIVE_NOTE="* Update native SDK support to $NATIVE_NOTE"
+
+    if $PENDING; then
+        echo "  add   '$NATIVE_NOTE' under '${FIRST_HEADING}'   $CHANGELOG"
+    else
+        echo "  add   '### Changes:' with '$NATIVE_NOTE'   $CHANGELOG"
+    fi
+    if ! $DRY_RUN; then
+        if $PENDING; then
+            # Last line of the pending section; an earlier native-support line there is replaced.
+            awk -v note="$NATIVE_NOTE" '
+                state == 0 && /^###? +[Cc]hanges:?[ \t]*$/ { print; state = 1; next }
+                state == 1 && /^###? / { if (!put) print note; print ""; state = 2; print; next }
+                state == 1 && /^\* Update native SDK support to / { if (!put) print note; put = 1; next }
+                state == 1 && /^[ \t]*$/ { blank++; next }
+                state == 1 { for (i = 0; i < blank; i++) print ""; blank = 0; print; next }
+                { print }
+                END { if (state == 1 && !put) print note }
+            ' "$CHANGELOG" > "$TMP"
+        else
+            awk -v note="$NATIVE_NOTE" '
+                !done && /^###? / { print "### Changes:"; print note; print ""; done = 1 }
+                { print }
+                END { if (!done) { print ""; print "### Changes:"; print note } }
+            ' "$CHANGELOG" > "$TMP"
+        fi
+        keep_eof "$CHANGELOG"; cat "$TMP" > "$CHANGELOG"
+    fi
+    echo
+    if $DRY_RUN; then echo "Dry run complete. Re-run without --dry-run to apply."
+    else echo "Done: native pins moved, version still $CURRENT. The next version bump releases them."; fi
+    exit 0
+fi
+
 if $COMMIT; then
     if [[ -n "$RELEASE" ]]; then echo "ERROR: --commit works on the already bumped tree; do not combine it with --release / --flutter X.Y.Z." >&2; exit 2; fi
     if [[ -n "$NATIVE_ANDROID$NATIVE_IOS" ]]; then echo "ERROR: --commit works on the already bumped tree; do not combine it with --android / --ios." >&2; exit 2; fi
@@ -389,7 +472,7 @@ TARGET_RE="${TARGET//./\\.}"
 if grep -qE "^${HEADING} +${TARGET_RE}:?[[:space:]]*$" "$CHANGELOG"; then
     echo "  ok    ${HEADING} $TARGET already present   $CHANGELOG"
 elif $PENDING; then
-    NEW_HEADING="${HEADING} ${TARGET}${PENDING_COLON}"
+    NEW_HEADING="${HEADING} ${TARGET}${HEADING_SUFFIX}"
     echo "  set   '${FIRST_HEADING}' -> '${NEW_HEADING}'   $CHANGELOG"
     if ! $DRY_RUN; then
         awk -v new="$NEW_HEADING" '

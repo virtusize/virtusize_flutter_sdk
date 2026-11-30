@@ -1,7 +1,7 @@
 ---
 name: increment-virtusize-flutter-sdk-version
 description: Bump the Virtusize Flutter SDK (virtusize_flutter_sdk) version in one go - pubspec.yaml, the README snippets, and the CHANGELOG section - and optionally move the native Android / iOS SDK pins with `--android` / `--ios`. Use when asked to increment, bump, or prepare a release version of the Flutter SDK, or to update the native SDK versions it depends on. Target is patch+1 by default, or `--release X.Y.Z`. Finishes with `--commit`: an "Increment version: X.Y.Z" commit, the X.Y.Z tag, and a push of both, then prints the "Release Updates" announcement message and the GitHub release notes.
-argument-hint: "[--flutter [X.Y.Z] | --release X.Y.Z] [--android X.Y.Z|latest] [--ios X.Y.Z|latest] [--native-latest] [--dry-run] | --commit [--no-push] [--dry-run] | --message | --github-notes"
+argument-hint: "[--flutter [X.Y.Z] | --release X.Y.Z] [--android X.Y.Z|latest] [--ios X.Y.Z|latest] [--native-latest] [--pins-only] [--dry-run] | --commit [--no-push] [--dry-run] | --message | --github-notes"
 allowed-tools: Bash(.claude/skills/increment-virtusize-flutter-sdk-version/scripts/bump-version.sh *), Bash(git describe *), Bash(git log *), Bash(git diff *), Bash(git tag *)
 ---
 
@@ -49,6 +49,12 @@ publishes).
 
 The Flutter SDK's own version is bumped on every run; `--android` / `--ios` add a native pin change
 to that same bump.
+
+`--pins-only` is the exception, used by the `upgrade-virtusize-flutter-sdk-native-sdks` skill: it
+moves the native pins (both to latest unless `--android` / `--ios` name a version), adds the
+`* Update native SDK support to ...` line under the pending `Changes` heading (created as
+`### Changes:` when missing), and leaves the Flutter version, commit, tag, and push alone. A later
+plain bump releases it: the pending heading becomes `## X.Y.Z` with that line in it.
 
 ### Native SDK pins
 

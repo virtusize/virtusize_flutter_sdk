@@ -1,58 +1,60 @@
 ---
 name: upgrade-virtusize-flutter-sdk-native-sdks
-description: Upgrade the Virtusize Flutter SDK (virtusize_flutter_sdk) to the latest published native Android and iOS SDK versions - the Android pin in android/build.gradle and the integration_ios pin in ios/virtusize_flutter_sdk/Package.swift - together with the Flutter SDK's own patch bump and changelog line. Use when asked to upgrade, update, or sync the Flutter SDK with the latest (or given) native Android / iOS SDKs. Finishes with `--commit`: an "Increment version: X.Y.Z" commit, the X.Y.Z tag, a push of both, the release message and the GitHub release notes.
-argument-hint: "[--android X.Y.Z] [--ios X.Y.Z] [--dry-run] | --commit [--no-push] [--dry-run]"
-allowed-tools: Bash(.claude/skills/increment-virtusize-flutter-sdk-version/scripts/bump-version.sh *), Bash(git describe *), Bash(git log *), Bash(git diff *), Bash(git tag *), Bash(git ls-remote *)
+description: Upgrade the Virtusize Flutter SDK (virtusize_flutter_sdk) to the latest published native Android and iOS SDK versions - the Android pin in android/build.gradle and the integration_ios pin in ios/virtusize_flutter_sdk/Package.swift - and record it as one line under the pending "### Changes:" heading of CHANGELOG.md. Does not bump the Flutter SDK version, commit, tag, or push; releasing is the increment-virtusize-flutter-sdk-version skill. Use when asked to upgrade, update, or sync the Flutter SDK with the latest (or given) native Android / iOS SDKs.
+argument-hint: "[--android X.Y.Z] [--ios X.Y.Z] [--dry-run]"
+allowed-tools: Bash(.claude/skills/increment-virtusize-flutter-sdk-version/scripts/bump-version.sh *), Bash(git diff *), Bash(git ls-remote *)
 ---
 
 # Upgrade virtusize_flutter_sdk to the latest native SDKs
 
 The Flutter SDK wraps the native Android SDK (`com.virtusize.android:virtusize`, Maven Central)
 and the native iOS SDK (`integration_ios`, Swift Package Manager). This skill moves both pins to
-their newest published versions and releases a new Flutter SDK patch version that carries them.
+their newest published versions and notes it in the changelog. That is all it does:
 
-It has no script of its own: it drives the bump script of `increment-virtusize-flutter-sdk-version`
-with the native options, so the two skills cannot drift apart. Use that other skill when only the
-Flutter SDK's own version should change.
+- The Flutter SDK's own version is **not** bumped, and no version heading is added to the
+  changelog.
+- Nothing is committed, tagged, or pushed.
+
+Releasing the upgrade is a separate step: `increment-virtusize-flutter-sdk-version` bumps the
+version, turns the pending changelog heading into that version, commits, tags, and pushes.
+
+The skill has no script of its own. It runs the bump script of that other skill in its
+`--pins-only` mode.
 
 ## Run
 
-From the `virtusize_flutter_sdk` repo root. `$ARGUMENTS` decides the form:
-
-| Arguments | Command |
-| --- | --- |
-| none, or `--dry-run` | `bump-version.sh --native-latest [--dry-run]` |
-| `--android X.Y.Z` and/or `--ios X.Y.Z` | `bump-version.sh --android X.Y.Z --ios X.Y.Z [--dry-run]`; a platform that is not named gets `latest` |
-| `--commit ...` | `bump-version.sh --commit ...` (the upgrade must already be applied) |
+From the `virtusize_flutter_sdk` repo root:
 
 ```bash
 S=.claude/skills/increment-virtusize-flutter-sdk-version/scripts/bump-version.sh
-$S --native-latest --dry-run     # 1. plan
-$S --native-latest               # 2. apply
-$S --commit --dry-run            # 3. commit plan
-$S --commit                      # 4. commit, tag, push, print both release texts
+$S --pins-only --dry-run                    # plan: both platforms to their latest version
+$S --pins-only                              # apply
+$S --pins-only --android 2.12.30            # a chosen Android version; iOS still goes to latest
+$S --pins-only --ios 2.12.42 --dry-run      # a chosen iOS version; Android still goes to latest
 ```
 
-Always run the `--dry-run` first and show the user the `native :` line of the plan. The lookup
-needs network access (Maven Central and the `integration_ios` git tags).
+Pass `$ARGUMENTS` through after `--pins-only`. `--native-latest` is accepted and means the same as
+no option. Always run the `--dry-run` first and show the user the `native :` line of the plan.
+The lookup needs network access (Maven Central and the `integration_ios` git tags).
 
 ## What "latest" means
 
 - **Android:** the newest version on Maven Central. A version that is only tagged in
-  `integration_android` is not published yet (publishing starts when its GitHub release is
-  created) and is not picked up. Do not pin it by hand: Gradle could not resolve it.
+  `integration_android` is not published until its GitHub release is created, and Maven Central
+  then takes a while to show it. Do not pin an unpublished version by hand: Gradle could not
+  resolve it.
 - **iOS:** the newest `X.Y.Z` git tag of `integration_ios`. Swift Package Manager resolves tags
   directly, so a pushed tag is usable straight away.
 
 Read the `native :` line of the plan before applying:
 
-- It shows `old -> new` for each platform that moves and says which one is already the latest.
-- If the user expects a version that the plan does not show (for example an Android version they
-  just tagged), say why it was not picked up and stop for their decision. Do not apply the
-  upgrade with a different version than they asked for.
-- If both platforms are already on their latest version, nothing native changes and the run
-  would only bump the Flutter version. Tell the user and do not apply unless they still want
-  the release.
+- It shows `old -> new` for each platform that moves and says which one is already there.
+- If a platform does not move, check whether a newer version is on its way: a newer `X.Y.Z` tag
+  in `integration_android` (`git ls-remote --tags`) than the Maven Central version means a
+  release that is not published yet or still syncing. Tell the user which version is pending
+  and stop for their decision instead of upgrading with one platform left behind.
+- If both platforms are already on their latest version the script prints `Nothing to upgrade.`
+  and changes nothing. Tell the user; there is nothing else to do.
 
 ## What changes
 
@@ -60,45 +62,43 @@ Read the `native :` line of the plan before applying:
 | --- | --- |
 | `android/build.gradle` | `ext.virtusize_version`, when Android moves |
 | `ios/virtusize_flutter_sdk/Package.swift` | the `integration_ios` package version (`from: "X.Y.Z"`), when iOS moves |
-| `pubspec.yaml`, `README.md`, `README-JP.md` | the Flutter SDK's own version, patch+1 |
-| `CHANGELOG.md` | the section for the new Flutter version |
-| `example/pubspec.lock` | the `virtusize_flutter_sdk` entry (git-ignored, local only) |
+| `CHANGELOG.md` | one line under the pending `Changes` heading |
+
+Nothing else: `pubspec.yaml`, the READMEs, and the released changelog sections stay as they are.
+
+### The changelog record
+
+One line, naming only the platforms that moved:
+
+```markdown
+### Changes:
+* Update native SDK support to Android 2.12.30 & iOS 2.12.42
+
+## 2.2.17
+```
+
+- A pending `Changes` heading already on top (`## Changes`, `### Changes`, with or without a
+  colon) is kept as it is and the line is added as the last bullet under it. Other pending notes
+  stay.
+- A native-support line that is already in the pending section is replaced, so running the skill
+  twice before a release leaves one line with the newest versions.
+- With no pending heading, the script creates `### Changes:` above the newest version.
+- The script writes the line. Do not add what the native SDKs changed, in the changelog or in the
+  reply; their own changelogs carry that.
 
 ## After applying
 
-1. Show `git diff --stat` and the two pin lines:
-   `git diff -- android/build.gradle ios/virtusize_flutter_sdk/Package.swift`.
-2. Changelog. The section for the new version must say which native versions it carries:
-
-   ```markdown
-   * Update native SDK support to Android A.B.C & iOS X.Y.Z
-   ```
-
-   Name only the platforms that moved. When the script created the section it wrote this line
-   itself. When it renamed a pending `## Changes` section it prints the line instead: add it as
-   the last bullet of that section, keeping the user's pending notes above it. One release, one
-   section: do not start a second heading for the native upgrade.
-3. Tell the user what the new native versions bring: the changelog entries of `integration_ios`
-   (`CHANGES.md`) and `integration_android` (`CHANGELOG.md`) between the old and the new pin, when
-   those repos are checked out next to this one. Do not copy them into this changelog unless asked.
-4. Commit, tag, and push with `--commit` (dry run first), unless the user asked for the upgrade
-   only. It commits `Increment version: X.Y.Z` with only the version files, the native pins and
-   the changelog, tags `X.Y.Z`, and pushes the checked-out branch plus the tag. Nothing is
-   published by the push: pub.dev publishing is the manual "Publish to pub.dev" workflow, and
-   pub.dev versions are permanent, so do not start it unless asked.
-5. Hand over the release message and the GitHub release notes that `--commit` prints, as described
-   in steps 4 and 5 of the `increment-virtusize-flutter-sdk-version` skill (`--message` and
-   `--github-notes` print them again). In the release message, explain the native upgrade line
-   with the native changes found in step 3.
+1. Show the result: `git diff -- android/build.gradle ios/virtusize_flutter_sdk/Package.swift CHANGELOG.md`.
+2. Stop there. Do not bump the version, commit, tag, or push. Tell the user the upgrade is released
+   by the next run of `increment-virtusize-flutter-sdk-version` (bump, then `--commit`).
 
 ## Gotchas
 
-- `--commit` cannot be combined with `--native-latest`, `--android`, or `--ios`: apply first,
-  then commit.
-- The Flutter SDK's own version is bumped on every run; a native pin never moves on its own.
+- `--pins-only` cannot be combined with `--commit`, `--release`, or `--flutter X.Y.Z`.
+- The plain `--native-latest` / `--android` / `--ios` options without `--pins-only` belong to the
+  increment skill: they bump the Flutter version in the same run. Do not use them here.
 - After the iOS pin changes, rebuild the example with the Flutter tool (`flutter run` or
   `flutter build ios`), not raw Xcode, so the Swift package is re-resolved; the `Package.resolved`
   files under `example/ios` then show the new version.
 - `android/build.gradle` has `version = "1.0-SNAPSHOT"` at the top. That is the Gradle module
   version, not a Virtusize version; leave it.
-- A dirty working tree is fine: `--commit` only commits the version files and the changelog.
